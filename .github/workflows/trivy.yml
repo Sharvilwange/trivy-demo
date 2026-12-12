@@ -1,0 +1,43 @@
+name: CI with Trivy Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t trivy-demo:${{ github.sha }} .
+
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+
+      - name: Scan and save JSON report
+        run: |
+          trivy image --format json --output trivy-report.json \
+            --severity HIGH,CRITICAL --ignore-unfixed \
+            trivy-demo:${{ github.sha }}
+
+      - name: Summarize severities
+        run: |
+          echo "CRITICAL: $(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' trivy-report.json)"
+          echo "HIGH:     $(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' trivy-report.json)"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: trivy-report.json
+
+      - name: Fail build on HIGH/CRITICAL
+        run: |
+          trivy image --exit-code 1 \
+            --severity HIGH,CRITICAL --ignore-unfixed \
+            trivy-demo:${{ github.sha }}
